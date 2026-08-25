@@ -91,9 +91,7 @@ int main(void)
   MX_GPIO_Init();
   MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
-  OLED_Init();
-  OLED_ShowString(1, 1, "BtnCnt:");
-  OLED_ShowString(2, 1, "MsgInQ:");
+
   /* USER CODE END 2 */
 
   /* Init scheduler */

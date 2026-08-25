@@ -26,10 +26,9 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "OLED.h"
+#include "queue.h"
 #include "usart.h"
 #include <stdint.h>
-#include <stdio.h>
-#include <string.h>
 
 /* USER CODE END Includes */
 
@@ -50,7 +49,7 @@
 
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN Variables */
-
+QueueSetHandle_t QueueSetHandle;
 /* USER CODE END Variables */
 /* Definitions for DataPrcsTask */
 osThreadId_t DataPrcsTaskHandle;
@@ -120,6 +119,10 @@ void MX_FREERTOS_Init(void) {
   UARTMsgQueueHandle = osMessageQueueNew (5, sizeof(char), &UARTMsgQueue_attributes);
 
   /* USER CODE BEGIN RTOS_QUEUES */
+  QueueSetHandle = xQueueCreateSet(10);  // 队列集长度 > 两个队列长度和
+
+  xQueueAddToSet(BtnCntQueueHandle, QueueSetHandle);
+  xQueueAddToSet(UARTMsgQueueHandle, QueueSetHandle);
   /* add queues, ... */
   /* USER CODE END RTOS_QUEUES */
 
@@ -144,28 +147,51 @@ void MX_FREERTOS_Init(void) {
 * @retval None
 */
 /* USER CODE END Header_StartDataPrcsTask */
+char chr;
+
 void StartDataPrcsTask(void *argument)
 {
   /* USER CODE BEGIN StartDataPrcsTask */
+  OLED_Init();
+  OLED_ShowString(1, 1, "BtnCnt :");
+  OLED_ShowString(2, 1, "UARTChr:");
+  HAL_UART_Receive_IT(&huart1, &chr, 1);
   /* Infinite loop */
   for(;;)
   {
-    uint16_t BtnCnt;
-    osMessageQueueGet(BtnCntQueueHandle, &BtnCnt, 0, osWaitForever);
-    OLED_ShowNum(2, 8, osMessageQueueGetCount(BtnCntQueueHandle), 1);
-    OLED_ShowString(3, 1, "Data Processing.");
-    HAL_Delay(2000);    //此处用延时函数模拟数据处理
-    OLED_ShowString(3, 1, "                ");
-    OLED_ShowNum(1, 8, BtnCnt, 5);
-    char txt[128];
-    int len = snprintf(txt, sizeof(txt), "BtnCnt: %u\r\n", BtnCnt);
-    HAL_UART_Transmit(&huart1, (uint8_t*)txt, len, HAL_MAX_DELAY);
+    QueueSetMemberHandle_t ActivatedQueue = xQueueSelectFromSet(QueueSetHandle, portMAX_DELAY);
+
+    if (ActivatedQueue == BtnCntQueueHandle) {
+      uint16_t cnt = 0;
+      xQueueReceive(BtnCntQueueHandle, &cnt, portMAX_DELAY);
+      OLED_ShowNum(1, 10, cnt, 4);
+    }else if (ActivatedQueue == UARTMsgQueueHandle) {
+      uint8_t i;
+      xQueueReceive(UARTMsgQueueHandle, &i, portMAX_DELAY);
+      OLED_ShowString(2, 10, &chr);
+    }
   }
   /* USER CODE END StartDataPrcsTask */
 }
 
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+  if (GPIO_Pin == BTN_Pin) {
+    static uint16_t BtnCnt = 0;
+    BtnCnt ++;
+    osMessageQueuePut(BtnCntQueueHandle, &BtnCnt, 0, 0);
+  }
+}
 
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+{
+  if (huart == &huart1) {
+    uint8_t i = 1;
+    osMessageQueuePut(UARTMsgQueueHandle, &i, 0, 0);
+    HAL_UART_Receive_IT(&huart1, &chr, 1);
+  }
+}
 /* USER CODE END Application */
 
